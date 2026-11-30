@@ -15,13 +15,14 @@ typedef struct {
     int h, m;
     int node;
     int queries;
-    int latency;  //тыс.доли миллисекунды
+    int latency;  //тыс.доли миллисекунды.
 } Event;
 
 enum LineStatus { LINE_ERROR = -2, LINE_INVALID, LINE_END, LINE_OK };
 int read_line(FILE* input, char line[LINE_SIZE]);
 int read_number(const char* text, int* result);
 int read_latency(char* text, int* result);
+int read_event(const char* line, Event* event);
 
 
 int main(void)
@@ -96,5 +97,23 @@ int read_latency(char* text, int* result)
     if (!read_number(text, &whole) || whole > (INT_MAX - fraction) / 1000)
         return 0;
     *result = whole * 1000 + fraction;
+    return 1;
+}
+
+int read_event(const char* line, Event* event)
+{
+    char time[LINE_SIZE], node[LINE_SIZE], queries[LINE_SIZE], latency[LINE_SIZE];
+    char hours[3], minutes[3], extra;
+    Event value;
+    // Ширина каждого поля равна LINE_SIZE - 1. Пятое слово означает ошибку.
+    if (sscanf(line, "%159s %159s %159s %159s %c", time, node, queries, latency, &extra) != 4)
+        return 0;
+    if (sscanf(time, "%2[0-9]:%2[0-9]%c", hours, minutes, &extra) != 2)
+        return 0;
+    if (!read_number(hours, &value.h) || !read_number(minutes, &value.m)
+        || value.h > 23 || value.m > 59 || !read_number(node, &value.node)
+        || !read_number(queries, &value.queries) || !read_latency(latency, &value.latency))
+        return 0;
+    *event = value;
     return 1;
 }
