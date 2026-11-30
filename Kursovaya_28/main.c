@@ -20,6 +20,8 @@ typedef struct {
 
 enum LineStatus { LINE_ERROR = -2, LINE_INVALID, LINE_END, LINE_OK };
 int read_line(FILE* input, char line[LINE_SIZE]);
+int read_number(const char* text, int* result);
+int read_latency(char* text, int* result);
 
 
 int main(void)
@@ -73,5 +75,26 @@ int read_number(const char* text, int* result)
     if (errno == ERANGE || value > INT_MAX)
         return 0;
     *result = (int)value;
+    return 1;
+}
+
+int read_latency(char* text, int* result)
+{
+    char* dot = strchr(text, '.');
+    int whole, fraction = 0;
+    size_t digits;
+    if (dot != NULL) {
+        *dot = '\0';
+        digits = strlen(dot + 1);
+        if (digits == 0 || digits > 3 || !read_number(dot + 1, &fraction))
+            return 0;
+        while (digits < 3) {
+            fraction *= 10;
+            digits++;
+        }
+    }
+    if (!read_number(text, &whole) || whole > (INT_MAX - fraction) / 1000)
+        return 0;
+    *result = whole * 1000 + fraction;
     return 1;
 }
