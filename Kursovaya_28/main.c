@@ -29,25 +29,45 @@ int main(void)
 {
     Event event;
     char line[LINE_SIZE];
-    int target;
+    int target, status, finished = 0;
+    size_t received = 0, invalid = 0;
     if (read_line(stdin, line) != LINE_OK)
         return 1;
     puts(line);
 
     #ifdef _WIN32
-    SetConsoleOutputCP(CP_UTF8);
+        SetConsoleOutputCP(CP_UTF8);
     #endif
     puts("Введите одно целое число для поиска, например 118:");
     if (read_line(stdin, line) != LINE_OK || !read_number(line, &target)) {
         puts("Некорректное число запросов.");
         return 1;
     }
-    puts("Введите одно событие:");
-    if (read_line(stdin, line) != LINE_OK || !read_event(line, &event)) {
-        puts("Некорректное событие.");
-        return 1;
+    puts("Формат: час:минута узел запросы задержка_в_мс. Для завершения введите end.");
+    while (!finished) {
+        status = read_line(stdin, line);
+        if (status == LINE_ERROR) {
+            perror("Ошибка чтения");
+            return 1;
+        }
+        finished = status == LINE_END || (status == LINE_OK && strcmp(line, "end") == 0);
+        if (!finished) {
+            received++;
+            if (status == LINE_INVALID || !read_event(line, &event)) {
+                invalid++;
+                printf("Сообщение %zu пропущено: неверный формат или значение.\n", received);
+                continue;
+            }
+            print_event(stdout, &event);
+        }
     }
+
+    printf("Получено сообщений: %zu\n", received);
+    printf("Некорректных: %zu\n", invalid);
+    printf("Записей до фильтрации: %zu\n", received - invalid);
+
     print_event(stdout, &event);
+
 
     return 0;
 }
