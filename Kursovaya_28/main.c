@@ -23,29 +23,34 @@ int read_line(FILE* input, char line[LINE_SIZE]);
 int read_number(const char* text, int* result);
 int read_latency(char* text, int* result);
 int read_event(const char* line, Event* event);
-
+int print_event(FILE* file, const Event* event);
 
 int main(void)
 {
+    Event event;
     char line[LINE_SIZE];
     int target;
     if (read_line(stdin, line) != LINE_OK)
         return 1;
     puts(line);
 
-#ifdef _WIN32
+    #ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8);
-#endif
+    #endif
     puts("Введите одно целое число для поиска, например 118:");
     if (read_line(stdin, line) != LINE_OK || !read_number(line, &target)) {
         puts("Некорректное число запросов.");
         return 1;
     }
-    printf("Цель поиска: %d\n", target);
+    puts("Введите одно событие:");
+    if (read_line(stdin, line) != LINE_OK || !read_event(line, &event)) {
+        puts("Некорректное событие.");
+        return 1;
+    }
+    print_event(stdout, &event);
 
     return 0;
 }
-
 
 int read_line(FILE* input, char line[LINE_SIZE]) //чтение всей физической строки, даже если она не помещается в массив.
 {
@@ -105,7 +110,6 @@ int read_event(const char* line, Event* event)
     char time[LINE_SIZE], node[LINE_SIZE], queries[LINE_SIZE], latency[LINE_SIZE];
     char hours[3], minutes[3], extra;
     Event value;
-    // Ширина каждого поля равна LINE_SIZE - 1. Пятое слово означает ошибку.
     if (sscanf(line, "%159s %159s %159s %159s %c", time, node, queries, latency, &extra) != 4)
         return 0;
     if (sscanf(time, "%2[0-9]:%2[0-9]%c", hours, minutes, &extra) != 2)
@@ -116,4 +120,11 @@ int read_event(const char* line, Event* event)
         return 0;
     *event = value;
     return 1;
+}
+
+int print_event(FILE* file, const Event* event)
+{
+    return fprintf(file, "%02d:%02d %02d %d %d.%03d\n", event->h, event->m,
+        event->node, event->queries, event->latency / 1000,
+        event->latency % 1000) >= 0;
 }
