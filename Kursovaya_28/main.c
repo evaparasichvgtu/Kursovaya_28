@@ -27,13 +27,14 @@ int print_event(FILE* file, const Event* event);
 int should_archive(int count);
 int is_duplicate(const Event* a, const Event* b);
 int filter_duplicates(const Event buffer[], int count, Event clean[]);
+int find_event(const Event events[], int count, int target);
 
 int main(void)
 {
     Event buffer[MAX_EVENTS], event, clean[MAX_EVENTS];
     char line[LINE_SIZE];
     int target, status, finished = 0;
-    int count = 0, kept;
+    int count = 0, kept, index;
     size_t received = 0, invalid = 0;
     
     #ifdef _WIN32
@@ -67,7 +68,9 @@ int main(void)
             break;
 
         kept = filter_duplicates(buffer, count, clean);
-
+        index = find_event(clean, kept, target);
+        printf("Ближайшая запись периода: ");
+        print_event(stdout, &clean[index]);
         for (int i = 0; i < kept; i++)
             print_event(stdout, &clean[i]);
 
@@ -174,6 +177,18 @@ int filter_duplicates(const Event buffer[], int count, Event clean[])
             clean[kept++] = buffer[i];
     }
     return kept;
+}
+
+int find_event(const Event events[], int count, int target)
+{
+    int i, best = 0;
+    if (count == 0)
+        return -1;
+    for (i = 1; i < count; i++) {
+        if (abs(events[i].queries - target) < abs(events[best].queries - target))
+            best = i;
+    }
+    return best;
 }
 
 int print_event(FILE* file, const Event* event)
