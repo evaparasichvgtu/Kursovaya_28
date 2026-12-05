@@ -26,13 +26,14 @@ int read_event(const char* line, Event* event);
 int print_event(FILE* file, const Event* event);
 int should_archive(int count);
 int is_duplicate(const Event* a, const Event* b);
+int filter_duplicates(const Event buffer[], int count, Event clean[]);
 
 int main(void)
 {
-    Event buffer[MAX_EVENTS], event;
+    Event buffer[MAX_EVENTS], event, clean[MAX_EVENTS];
     char line[LINE_SIZE];
     int target, status, finished = 0;
-    int count = 0;
+    int count = 0, kept;
     size_t received = 0, invalid = 0;
     
     #ifdef _WIN32
@@ -64,10 +65,13 @@ int main(void)
         }
         if (count == 0)
             break;
-        for (int i = 0; i < count; i++)
-            print_event(stdout, &buffer[i]);
-        count = 0;
 
+        kept = filter_duplicates(buffer, count, clean);
+
+        for (int i = 0; i < kept; i++)
+            print_event(stdout, &clean[i]);
+
+        count = 0;
     }
 
     printf("Получено сообщений: %zu\n", received);
@@ -156,6 +160,20 @@ int is_duplicate(const Event* a, const Event* b)
 {
     return a->node == b->node && a->queries == b->queries
         && abs(a->latency - b->latency) <= 1000;
+}
+
+int filter_duplicates(const Event buffer[], int count, Event clean[])
+{
+    int i, j, kept = 0;
+    for (i = 0; i < count; i++) {
+        for (j = 0; j < kept; j++) {
+            if (is_duplicate(&buffer[i], &clean[j]))
+                break;
+        }
+        if (j == kept)
+            clean[kept++] = buffer[i];
+    }
+    return kept;
 }
 
 int print_event(FILE* file, const Event* event)
