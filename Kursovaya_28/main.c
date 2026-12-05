@@ -25,6 +25,7 @@ int read_latency(char* text, int* result);
 int read_event(const char* line, Event* event);
 int print_event(FILE* file, const Event* event);
 int should_archive(int count);
+int is_duplicate(const Event* a, const Event* b);
 
 int main(void)
 {
@@ -149,6 +150,12 @@ int read_event(const char* line, Event* event)
 int should_archive(int count)
 {
     return count * 100 >= MAX_EVENTS * 90;
+}
+
+int is_duplicate(const Event* a, const Event* b)
+{
+    return a->node == b->node && a->queries == b->queries
+        && abs(a->latency - b->latency) <= 1000;
 }
 
 int print_event(FILE* file, const Event* event)
