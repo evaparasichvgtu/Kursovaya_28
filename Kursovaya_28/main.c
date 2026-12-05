@@ -3,13 +3,13 @@
 #include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
-#include <ctype.h>
 #include <errno.h>
 #include <limits.h>
 #ifdef _WIN32
 #include <windows.h>
 #endif
 #define LINE_SIZE 160
+#define MAX_EVENTS 10
 
 typedef struct {
     int h, m;
@@ -24,17 +24,16 @@ int read_number(const char* text, int* result);
 int read_latency(char* text, int* result);
 int read_event(const char* line, Event* event);
 int print_event(FILE* file, const Event* event);
+int should_archive(int count);
 
 int main(void)
 {
-    Event event;
+    Event buffer[MAX_EVENTS], event;
     char line[LINE_SIZE];
     int target, status, finished = 0;
+    int count = 0;
     size_t received = 0, invalid = 0;
-    if (read_line(stdin, line) != LINE_OK)
-        return 1;
-    puts(line);
-
+    
     #ifdef _WIN32
         SetConsoleOutputCP(CP_UTF8);
     #endif
@@ -58,16 +57,21 @@ int main(void)
                 printf("Сообщение %zu пропущено: неверный формат или значение.\n", received);
                 continue;
             }
-            print_event(stdout, &event);
+            buffer[count++] = event;
+            if (!should_archive(count))
+                continue;
         }
+        if (count == 0)
+            break;
+        for (int i = 0; i < count; i++)
+            print_event(stdout, &buffer[i]);
+        count = 0;
+
     }
 
     printf("Получено сообщений: %zu\n", received);
     printf("Некорректных: %zu\n", invalid);
     printf("Записей до фильтрации: %zu\n", received - invalid);
-
-    print_event(stdout, &event);
-
 
     return 0;
 }
@@ -140,6 +144,11 @@ int read_event(const char* line, Event* event)
         return 0;
     *event = value;
     return 1;
+}
+
+int should_archive(int count)
+{
+    return count * 100 >= MAX_EVENTS * 90;
 }
 
 int print_event(FILE* file, const Event* event)
