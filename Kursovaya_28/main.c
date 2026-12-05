@@ -28,6 +28,7 @@ int should_archive(int count);
 int is_duplicate(const Event* a, const Event* b);
 int filter_duplicates(const Event buffer[], int count, Event clean[]);
 int find_event(const Event events[], int count, int target);
+void sort_events(Event events[], int count);
 
 int main(void)
 {
@@ -71,6 +72,8 @@ int main(void)
         index = find_event(clean, kept, target);
         printf("Ближайшая запись периода: ");
         print_event(stdout, &clean[index]);
+        print_event(stdout, &clean[index]);
+        sort_events(clean, kept);
         for (int i = 0; i < kept; i++)
             print_event(stdout, &clean[i]);
 
@@ -189,6 +192,23 @@ int find_event(const Event events[], int count, int target)
             best = i;
     }
     return best;
+}
+
+void sort_events(Event events[], int count)
+{
+    Event current;
+    int i, j, time;
+    for (i = 1; i < count; i++) {
+        current = events[i];
+        time = current.h * 60 + current.m;
+        j = i;
+
+        while (j > 0 && events[j - 1].h * 60 + events[j - 1].m > time) {
+            events[j] = events[j - 1];
+            j--;
+        }
+        events[j] = current;
+    }
 }
 
 int print_event(FILE* file, const Event* event)
