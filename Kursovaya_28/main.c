@@ -24,6 +24,7 @@ int read_number(const char* text, int* result);
 int read_latency(char* text, int* result);
 int read_event(const char* line, Event* event);
 int print_event(FILE* file, const Event* event);
+int process_buffer(FILE* file, const Event buffer[], int count, int target, Event* nearest);
 int should_archive(int count);
 int is_duplicate(const Event* a, const Event* b);
 int filter_duplicates(const Event buffer[], int count, Event clean[]);
@@ -32,10 +33,10 @@ void sort_events(Event events[], int count);
 
 int main(void)
 {
-    Event buffer[MAX_EVENTS], event, clean[MAX_EVENTS];
+    Event buffer[MAX_EVENTS], event, nearest;
     char line[LINE_SIZE];
     int target, status, finished = 0;
-    int count = 0, kept, index;
+    int count = 0, saved;
     size_t received = 0, invalid = 0;
     
     #ifdef _WIN32
@@ -68,15 +69,14 @@ int main(void)
         if (count == 0)
             break;
 
-        kept = filter_duplicates(buffer, count, clean);
-        index = find_event(clean, kept, target);
-        printf("Ближайшая запись периода: ");
-        print_event(stdout, &clean[index]);
-        print_event(stdout, &clean[index]);
-        sort_events(clean, kept);
-        for (int i = 0; i < kept; i++)
-            print_event(stdout, &clean[i]);
+        saved = process_buffer(stdout, buffer, count, target, &nearest);
+        if (saved < 0) {
+            perror("Ошибка вывода");
+            return 1;
+        }
 
+        printf("Ближайшая запись периода: ");
+        print_event(stdout, &nearest);
         count = 0;
     }
 
@@ -216,4 +216,23 @@ int print_event(FILE* file, const Event* event)
     return fprintf(file, "%02d:%02d %02d %d %d.%03d\n", event->h, event->m,
         event->node, event->queries, event->latency / 1000,
         event->latency % 1000) >= 0;
+}
+
+int process_buffer(FILE* file, const Event buffer[], int count, int target, Event* nearest)
+{
+    Event clean[MAX_EVENTS];
+    int i, kept, index;
+    if (count == 0)
+        return 0;
+    kept = filter_duplicates(buffer, count, clean);
+    index = find_event(clean, kept, target);
+    *nearest = clean[index];
+    sort_events(clean, kept);
+    for (i = 0; i < kept; i++) {
+        if (!print_event(file, &clean[i]))
+            return -1;
+    }
+    if (fflush(file) != 0)
+        return -1;
+    return kept;
 }
