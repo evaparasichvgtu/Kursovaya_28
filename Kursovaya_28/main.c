@@ -10,6 +10,7 @@
 #endif
 #define LINE_SIZE 160
 #define MAX_EVENTS 10
+#define TEMP_NAME_SIZE 48
 
 typedef struct {
     int h, m;
@@ -25,6 +26,7 @@ int read_latency(char* text, int* result);
 int read_event(const char* line, Event* event);
 int print_event(FILE* file, const Event* event);
 int process_buffer(FILE* file, const Event buffer[], int count, int target, Event* nearest);
+FILE* open_work_file(char name[TEMP_NAME_SIZE]);
 int should_archive(int count);
 int is_duplicate(const Event* a, const Event* b);
 int filter_duplicates(const Event buffer[], int count, Event clean[]);
@@ -79,11 +81,9 @@ int main(void)
         print_event(stdout, &nearest);
         count = 0;
     }
-
     printf("Получено сообщений: %zu\n", received);
     printf("Некорректных: %zu\n", invalid);
     printf("Записей до фильтрации: %zu\n", received - invalid);
-
     return 0;
 }
 
@@ -235,4 +235,17 @@ int process_buffer(FILE* file, const Event buffer[], int count, int target, Even
     if (fflush(file) != 0)
         return -1;
     return kept;
+}
+
+FILE* open_work_file(char name[TEMP_NAME_SIZE])
+{
+    FILE* file;
+    unsigned int number;
+    for (number = 1; number != 0; number++) {
+        snprintf(name, TEMP_NAME_SIZE, "archive-%u.tmp", number);
+        file = fopen(name, "wx");
+        if (file != NULL || errno != EEXIST)
+            return file;
+    }
+    return NULL;
 }
