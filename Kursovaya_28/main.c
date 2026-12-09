@@ -16,7 +16,7 @@ typedef struct {
     int h, m;
     int node;
     int queries;
-    int latency;  //тыс.доли миллисекунды.
+    int latency;  
 } Event;
 
 enum LineStatus { LINE_ERROR = -2, LINE_INVALID, LINE_END, LINE_OK };
@@ -37,6 +37,8 @@ int main(void)
 {
     Event buffer[MAX_EVENTS], event, nearest;
     char line[LINE_SIZE];
+    FILE* work;
+    char name[TEMP_NAME_SIZE];
     int target, status, finished = 0;
     int count = 0, saved;
     size_t received = 0, invalid = 0;
@@ -71,23 +73,43 @@ int main(void)
         if (count == 0)
             break;
 
-        saved = process_buffer(stdout, buffer, count, target, &nearest);
+        work = open_work_file(name);
+        if (work == NULL) {
+            perror("Ошибка создания файла");
+            return 1;
+        }
+
+        saved = process_buffer(work, buffer, count, target, &nearest);
         if (saved < 0) {
+            perror("Ошибка записи");
+            fclose(work);
+            remove(name);
+            return 1;
+        }
+
+        if (fclose(work) != 0) {
+            perror("Ошибка закрытия файла");
+            remove(name);
+            return 1;
+        }
+
+        printf("В файл %s записано записей: %d\n", name, saved);
+        printf("Ближайшая запись периода: ");
+        if (!print_event(stdout, &nearest)) {
             perror("Ошибка вывода");
             return 1;
         }
 
-        printf("Ближайшая запись периода: ");
-        print_event(stdout, &nearest);
         count = 0;
     }
+
     printf("Получено сообщений: %zu\n", received);
     printf("Некорректных: %zu\n", invalid);
     printf("Записей до фильтрации: %zu\n", received - invalid);
     return 0;
 }
 
-int read_line(FILE* input, char line[LINE_SIZE]) //чтение всей физической строки, даже если она не помещается в массив.
+int read_line(FILE* input, char line[LINE_SIZE]) 
 {
     int ch, length = 0, invalid = 0;
     while ((ch = fgetc(input)) != '\n' && ch != EOF) {
