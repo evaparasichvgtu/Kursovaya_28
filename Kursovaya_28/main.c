@@ -42,6 +42,7 @@ int main(void)
     int target, status, finished = 0;
     int count = 0, saved;
     size_t received = 0, invalid = 0;
+    size_t total_saved = 0, duplicates = 0;
     
     #ifdef _WIN32
         SetConsoleOutputCP(CP_UTF8);
@@ -93,6 +94,8 @@ int main(void)
             return 1;
         }
 
+        total_saved += saved;
+        duplicates += count - saved;
         printf("В файл %s записано записей: %d\n", name, saved);
         printf("Ближайшая запись периода: ");
         if (!print_event(stdout, &nearest)) {
@@ -106,6 +109,8 @@ int main(void)
     printf("Получено сообщений: %zu\n", received);
     printf("Некорректных: %zu\n", invalid);
     printf("Записей до фильтрации: %zu\n", received - invalid);
+    printf("Удалено дублей: %zu\n", duplicates);
+    printf("Всего сохранено записей: %zu\n", total_saved);
     return 0;
 }
 
