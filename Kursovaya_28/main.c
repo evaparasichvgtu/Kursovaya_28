@@ -11,6 +11,7 @@
 #define LINE_SIZE 160
 #define MAX_EVENTS 10
 #define TEMP_NAME_SIZE 48
+#define ARCHIVE_FILE "archive.txt"
 
 typedef struct {
     int h, m;
@@ -26,6 +27,7 @@ int read_latency(char* text, int* result);
 int read_event(const char* line, Event* event);
 int print_event(FILE* file, const Event* event);
 int process_buffer(FILE* file, const Event buffer[], int count, int target, Event* nearest);
+int publish_archive(const char* name);
 FILE* open_work_file(char name[TEMP_NAME_SIZE]);
 int should_archive(int count);
 int is_duplicate(const Event* a, const Event* b);
@@ -275,4 +277,14 @@ FILE* open_work_file(char name[TEMP_NAME_SIZE])
             return file;
     }
     return NULL;
+}
+
+int publish_archive(const char* name)
+{
+#ifdef _WIN32
+    return MoveFileExA(name, ARCHIVE_FILE,
+        MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+#else
+    return rename(name, ARCHIVE_FILE) == 0;
+#endif
 }
