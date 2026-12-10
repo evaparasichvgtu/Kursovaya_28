@@ -36,43 +36,66 @@ int filter_duplicates(const Event buffer[], int count, Event clean[]);
 int find_event(const Event events[], int count, int target);
 void sort_events(Event events[], int count);
 
-int main(void)
+int main(int argc, char* argv[])
 {
     Event buffer[MAX_EVENTS], event, nearest, best;
-    char line[LINE_SIZE];
+    char line[LINE_SIZE], name[TEMP_NAME_SIZE];
     FILE* work;
-    char name[TEMP_NAME_SIZE];
-    int target, status, finished = 0;
+    int target, status, finished = 0, success = 1;
     int count = 0, saved, has_best = 0;
     size_t received = 0, invalid = 0;
     size_t total_saved = 0, duplicates = 0;
-    
-    #ifdef _WIN32
-        SetConsoleOutputCP(CP_UTF8);
-    #endif
-    puts("Введите одно целое число для поиска, например 118:");
-    if (read_line(stdin, line) != LINE_OK || !read_number(line, &target)) 
+#ifdef _WIN32
+    SetConsoleOutputCP(CP_UTF8);
+#endif
+    if (argc > 2)
     {
-        puts("Некорректное число запросов.");
+        printf("Запуск: %s [число_запросов]\n", argv[0]);
+        return 1;
+    }
+    if (argc == 2)
+    {
+        if (!read_number(argv[1], &target))
+        {
+            puts("Некорректное число запросов.");
+            return 1;
+        }
+    }
+    else
+    {
+        puts("Введите одно целое число для поиска, например 118:");
+        if (read_line(stdin, line) != LINE_OK || !read_number(line, &target))
+        {
+            puts("Некорректное число запросов.");
+            return 1;
+        }
+    }
+    work = open_work_file(name);
+    if (work == NULL)
+    {
+        perror("Ошибка создания рабочего файла");
         return 1;
     }
     puts("Формат: час:минута узел запросы задержка_в_мс. Для завершения введите end.");
-    while (!finished) 
+    while (!finished)
     {
         status = read_line(stdin, line);
-        if (status == LINE_ERROR) 
+        if (status == LINE_ERROR)
         {
             perror("Ошибка чтения");
-            return 1;
+            success = 0;
+            break;
         }
-        finished = status == LINE_END || (status == LINE_OK && strcmp(line, "end") == 0);
-        if (!finished) 
+        finished = status == LINE_END
+            || (status == LINE_OK && strcmp(line, "end") == 0);
+        if (!finished)
         {
             received++;
-            if (status == LINE_INVALID || !read_event(line, &event)) 
+            if (status == LINE_INVALID || !read_event(line, &event))
             {
                 invalid++;
-                printf("Сообщение %zu пропущено: неверный формат или значение.\n", received);
+                printf("Сообщение %zu пропущено: неверный формат или значение.\n",
+                    received);
                 continue;
             }
             buffer[count++] = event;
@@ -81,49 +104,50 @@ int main(void)
         }
         if (count == 0)
             break;
-
-        work = open_work_file(name);
-        if (work == NULL) 
-        {
-            perror("Ошибка создания файла");
-            return 1;
-        }
-
         saved = process_buffer(work, buffer, count, target, &nearest);
-        if (saved < 0) 
+        if (saved < 0)
         {
             perror("Ошибка записи");
-            fclose(work);
-            remove(name);
-            return 1;
+            success = 0;
+            break;
         }
-
-        if (fclose(work) != 0) 
-        {
-            perror("Ошибка закрытия файла");
-            remove(name);
-            return 1;
-        }
-
         if (!has_best
-            || abs(nearest.queries - target) < abs(best.queries - target)) 
+            || abs(nearest.queries - target) < abs(best.queries - target))
         {
             best = nearest;
             has_best = 1;
         }
-
         total_saved += saved;
         duplicates += count - saved;
-        printf("В файл %s записано записей: %d\n", name, saved);
+        printf("Записано за период: %d\n", saved);
         printf("Ближайшая запись периода: ");
-        if (!print_event(stdout, &nearest)) 
+        if (!print_event(stdout, &nearest))
         {
             perror("Ошибка вывода");
-            return 1;
+            success = 0;
+            break;
         }
         count = 0;
     }
+    if (fclose(work) != 0)
+    {
+        perror("Ошибка закрытия рабочего файла");
+        success = 0;
+    }
+    if (!success)
+    {
+        remove(name);
+        return 1;
+    }
+    if (!publish_archive(name))
+    {
+        fputs("Не удалось сохранить archive.txt. Проверьте доступ к файлу.\n",
+            stderr);
+        remove(name);
+        return 1;
+    }
 
+    printf("Архив сохранён в %s\n", ARCHIVE_FILE);
     printf("Получено сообщений: %zu\n", received);
     printf("Некорректных: %zu\n", invalid);
     printf("Записей до фильтрации: %zu\n", received - invalid);
@@ -133,13 +157,13 @@ int main(void)
     if (has_best)
     {
         printf("Ближайшая к %d за весь ввод: ", target);
-        if (!print_event(stdout, &best)) 
+        if (!print_event(stdout, &best))
         {
             perror("Ошибка вывода");
             return 1;
         }
     }
-    else 
+    else
     {
         puts("Архив пуст. Записи для поиска отсутствуют.");
     }
