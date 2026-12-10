@@ -13,7 +13,8 @@
 #define TEMP_NAME_SIZE 48
 #define ARCHIVE_FILE "archive.txt"
 
-typedef struct {
+typedef struct 
+{
     int h, m;
     int node;
     int queries;
@@ -37,12 +38,12 @@ void sort_events(Event events[], int count);
 
 int main(void)
 {
-    Event buffer[MAX_EVENTS], event, nearest;
+    Event buffer[MAX_EVENTS], event, nearest, best;
     char line[LINE_SIZE];
     FILE* work;
     char name[TEMP_NAME_SIZE];
     int target, status, finished = 0;
-    int count = 0, saved;
+    int count = 0, saved, has_best = 0;
     size_t received = 0, invalid = 0;
     size_t total_saved = 0, duplicates = 0;
     
@@ -50,21 +51,26 @@ int main(void)
         SetConsoleOutputCP(CP_UTF8);
     #endif
     puts("Введите одно целое число для поиска, например 118:");
-    if (read_line(stdin, line) != LINE_OK || !read_number(line, &target)) {
+    if (read_line(stdin, line) != LINE_OK || !read_number(line, &target)) 
+    {
         puts("Некорректное число запросов.");
         return 1;
     }
     puts("Формат: час:минута узел запросы задержка_в_мс. Для завершения введите end.");
-    while (!finished) {
+    while (!finished) 
+    {
         status = read_line(stdin, line);
-        if (status == LINE_ERROR) {
+        if (status == LINE_ERROR) 
+        {
             perror("Ошибка чтения");
             return 1;
         }
         finished = status == LINE_END || (status == LINE_OK && strcmp(line, "end") == 0);
-        if (!finished) {
+        if (!finished) 
+        {
             received++;
-            if (status == LINE_INVALID || !read_event(line, &event)) {
+            if (status == LINE_INVALID || !read_event(line, &event)) 
+            {
                 invalid++;
                 printf("Сообщение %zu пропущено: неверный формат или значение.\n", received);
                 continue;
@@ -77,34 +83,44 @@ int main(void)
             break;
 
         work = open_work_file(name);
-        if (work == NULL) {
+        if (work == NULL) 
+        {
             perror("Ошибка создания файла");
             return 1;
         }
 
         saved = process_buffer(work, buffer, count, target, &nearest);
-        if (saved < 0) {
+        if (saved < 0) 
+        {
             perror("Ошибка записи");
             fclose(work);
             remove(name);
             return 1;
         }
 
-        if (fclose(work) != 0) {
+        if (fclose(work) != 0) 
+        {
             perror("Ошибка закрытия файла");
             remove(name);
             return 1;
+        }
+
+        if (!has_best
+            || abs(nearest.queries - target) < abs(best.queries - target)) 
+        {
+            best = nearest;
+            has_best = 1;
         }
 
         total_saved += saved;
         duplicates += count - saved;
         printf("В файл %s записано записей: %d\n", name, saved);
         printf("Ближайшая запись периода: ");
-        if (!print_event(stdout, &nearest)) {
+        if (!print_event(stdout, &nearest)) 
+        {
             perror("Ошибка вывода");
             return 1;
         }
-
         count = 0;
     }
 
@@ -113,13 +129,28 @@ int main(void)
     printf("Записей до фильтрации: %zu\n", received - invalid);
     printf("Удалено дублей: %zu\n", duplicates);
     printf("Всего сохранено записей: %zu\n", total_saved);
+
+    if (has_best)
+    {
+        printf("Ближайшая к %d за весь ввод: ", target);
+        if (!print_event(stdout, &best)) 
+        {
+            perror("Ошибка вывода");
+            return 1;
+        }
+    }
+    else 
+    {
+        puts("Архив пуст. Записи для поиска отсутствуют.");
+    }
     return 0;
 }
 
 int read_line(FILE* input, char line[LINE_SIZE]) 
 {
     int ch, length = 0, invalid = 0;
-    while ((ch = fgetc(input)) != '\n' && ch != EOF) {
+    while ((ch = fgetc(input)) != '\n' && ch != EOF) 
+    {
         if (ch == '\0' || length == LINE_SIZE - 1)
             invalid = 1;
         else
@@ -158,7 +189,8 @@ int read_latency(char* text, int* result)
         digits = strlen(dot + 1);
         if (digits == 0 || digits > 3 || !read_number(dot + 1, &fraction))
             return 0;
-        while (digits < 3) {
+        while (digits < 3) 
+        {
             fraction *= 10;
             digits++;
         }
@@ -200,8 +232,10 @@ int is_duplicate(const Event* a, const Event* b)
 int filter_duplicates(const Event buffer[], int count, Event clean[])
 {
     int i, j, kept = 0;
-    for (i = 0; i < count; i++) {
-        for (j = 0; j < kept; j++) {
+    for (i = 0; i < count; i++) 
+    {
+        for (j = 0; j < kept; j++) 
+        {
             if (is_duplicate(&buffer[i], &clean[j]))
                 break;
         }
@@ -227,12 +261,14 @@ void sort_events(Event events[], int count)
 {
     Event current;
     int i, j, time;
-    for (i = 1; i < count; i++) {
+    for (i = 1; i < count; i++) 
+    {
         current = events[i];
         time = current.h * 60 + current.m;
         j = i;
 
-        while (j > 0 && events[j - 1].h * 60 + events[j - 1].m > time) {
+        while (j > 0 && events[j - 1].h * 60 + events[j - 1].m > time) 
+        {
             events[j] = events[j - 1];
             j--;
         }
@@ -257,7 +293,8 @@ int process_buffer(FILE* file, const Event buffer[], int count, int target, Even
     index = find_event(clean, kept, target);
     *nearest = clean[index];
     sort_events(clean, kept);
-    for (i = 0; i < kept; i++) {
+    for (i = 0; i < kept; i++) 
+    {
         if (!print_event(file, &clean[i]))
             return -1;
     }
@@ -270,7 +307,8 @@ FILE* open_work_file(char name[TEMP_NAME_SIZE])
 {
     FILE* file;
     unsigned int number;
-    for (number = 1; number != 0; number++) {
+    for (number = 1; number != 0; number++) 
+    {
         snprintf(name, TEMP_NAME_SIZE, "archive-%u.tmp", number);
         file = fopen(name, "wx");
         if (file != NULL || errno != EEXIST)
