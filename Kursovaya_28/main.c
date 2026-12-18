@@ -5,9 +5,7 @@
 #include <string.h>
 #include <errno.h>
 #include <limits.h>
-#ifdef _WIN32
 #include <windows.h>
-#endif
 #define LINE_SIZE 160
 #define MAX_EVENTS 10
 #define TEMP_NAME_SIZE 48
@@ -45,9 +43,7 @@ int main(int argc, char* argv[])
     int count = 0, saved, has_best = 0;
     size_t received = 0, invalid = 0;
     size_t total_saved = 0, duplicates = 0;
-#ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8);
-#endif
     if (argc > 2)
     {
         printf("Запуск: %s [число_запросов]\n", argv[0]);
@@ -76,7 +72,7 @@ int main(int argc, char* argv[])
         perror("Ошибка создания рабочего файла");
         return 1;
     }
-    puts("Формат: час:минута узел запросы задержка_в_мс. Для завершения введите end.");
+    puts("Формат: час:минута узел запросы задержка_в_мс (например: 10:08 02 120 15.5). Для завершения введите end.");
     while (!finished)
     {
         status = read_line(stdin, line);
@@ -343,10 +339,6 @@ FILE* open_work_file(char name[TEMP_NAME_SIZE])
 
 int publish_archive(const char* name)
 {
-#ifdef _WIN32
     return MoveFileExA(name, ARCHIVE_FILE,
         MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
-#else
-    return rename(name, ARCHIVE_FILE) == 0;
-#endif
 }
