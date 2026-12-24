@@ -1,14 +1,12 @@
-#define _CRT_SECURE_NO_WARNINGS
+﻿#define _CRT_SECURE_NO_WARNINGS
 #include <stdio.h>
 #include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
-#include <errno.h>
 #include <limits.h>
-#include <windows.h>
+#include <locale.h>
 #define LINE_SIZE 160
 #define MAX_EVENTS 10
-#define TEMP_NAME_SIZE 48
 #define ARCHIVE_FILE "archive.txt"
 
 typedef struct 
@@ -26,51 +24,114 @@ int read_latency(char* text, int* result);
 int read_event(const char* line, Event* event);
 int print_event(FILE* file, const Event* event);
 int process_buffer(FILE* file, const Event buffer[], int count, int target, Event* nearest);
-int publish_archive(const char* name);
-FILE* open_work_file(char name[TEMP_NAME_SIZE]);
 int should_archive(int count);
 int is_duplicate(const Event* a, const Event* b);
 int filter_duplicates(const Event buffer[], int count, Event clean[]);
 int find_event(const Event events[], int count, int target);
 void sort_events(Event events[], int count);
 
-int main(int argc, char* argv[])
+int main(void)
 {
+    setlocale(LC_ALL, "RUS");
+    Event buffer[MAX_EVENTS], event, nearest, best;
+    char line[LINE_SIZE];
+    FILE* file;
+
+    int target, status, finished = 0, success = 1;
+    int count = 0, saved, has_best = 0;
+
+    size_t received = 0, invalid = 0;
+    size_t total_saved = 0, duplicates = 0;
+    puts("Введите одно целое число для поиска, например 118:");
+    if (read_line(stdin, line) != LINE_OK || !read_number(line, &target))
+    {
+        puts("Некорректное число запросов.");
+        return 1;
+    }
+
+    file = fopen(ARCHIVE_FILE, "w");
+
+    if (file == NULL)
+    {
+        perror("Ошибка открытия архива");
+        return 1;
+    }
+    puts("Формат: час:минута узел запросы задержка_в_мс (например: 10:08 02 120 15.5). Для завершения введите end.");
+
+    while (!finished)
+    {
+        status = read_line(stdin, line);
+
+        if (status == LINE_ERROR)
+        {
+            perror("Ошибка чтения");
+            success = 0;
+            break;
+        }
+
+        finished = status == LINE_END
+            || (status == LINE_OK && strcmp(line, "end") == 0);
+
+        if (!finished)
+        {
+            received++;
+
+            if (status == LINE_INVALID || !read_event(line, &event))
+            {
+                invalid++;
+                printf("Сообщение %zu пропущено: неверный формат или значение.\n",
+                    received);
+                continue;
+            }
+
+            buffer[count++] = event;
+
+            if (!should_archive(count))
+                continue;
+        }
+
+        if (count == 0)
+            break;
+
+        saved = process_buffer(file, buffer, count, target, &nearest);
+
+        if (saved < 0)
+        {
+            perror("Ошибка записи");
+            success = 0;
+            break;
+        }
+
         if (!has_best
             || abs(nearest.queries - target) < abs(best.queries - target))
         {
             best = nearest;
             has_best = 1;
         }
+
         total_saved += saved;
         duplicates += count - saved;
+
         printf("Записано за период: %d\n", saved);
         printf("Ближайшая запись периода: ");
+
         if (!print_event(stdout, &nearest))
         {
             perror("Ошибка вывода");
             success = 0;
             break;
         }
+
         count = 0;
     }
-    if (fclose(work) != 0)
+    if (fclose(file) != 0)
     {
-        perror("Ошибка закрытия рабочего файла");
+        perror("Ошибка закрытия архива");
         success = 0;
     }
+
     if (!success)
-    {
-        remove(name);
         return 1;
-    }
-    if (!publish_archive(name))
-    {
-        fputs("Не удалось сохранить archive.txt. Проверьте доступ к файлу.\n",
-            stderr);
-        remove(name);
-        return 1;
-    }
 
     printf("Архив сохранён в %s\n", ARCHIVE_FILE);
     printf("Получено сообщений: %zu\n", received);
@@ -82,6 +143,7 @@ int main(int argc, char* argv[])
     if (has_best)
     {
         printf("Ближайшая к %d за весь ввод: ", target);
+
         if (!print_event(stdout, &best))
         {
             perror("Ошибка вывода");
@@ -92,6 +154,7 @@ int main(int argc, char* argv[])
     {
         puts("Архив пуст. Записи для поиска отсутствуют.");
     }
+
     return 0;
 }
 
@@ -117,14 +180,27 @@ int read_line(FILE* input, char line[LINE_SIZE])
 
 int read_number(const char* text, int* result)
 {
-    long value;
-    if (*text == '\0' || text[strspn(text, "0123456789")] != '\0')
+    int value = 0;
+    int i, digit;
+
+    if (text[0] == '\0')
         return 0;
-    errno = 0;
-    value = strtol(text, NULL, 10);
-    if (errno == ERANGE || value > INT_MAX)
-        return 0;
-    *result = (int)value;
+
+    for (i = 0; text[i] != '\0'; i++)
+    {
+        if (text[i] < '0' || text[i] > '9')
+            return 0;
+
+        digit = text[i] - '0';
+
+        if (value > (INT_MAX - digit) / 10)
+            return 0;
+
+        value = value * 10 + digit;
+    }
+
+    *result = value;
+
     return 1;
 }
 
@@ -250,24 +326,4 @@ int process_buffer(FILE* file, const Event buffer[], int count, int target, Even
     if (fflush(file) != 0)
         return -1;
     return kept;
-}
-
-FILE* open_work_file(char name[TEMP_NAME_SIZE])
-{
-    FILE* file;
-    unsigned int number;
-    for (number = 1; number != 0; number++) 
-    {
-        snprintf(name, TEMP_NAME_SIZE, "archive-%u.tmp", number);
-        file = fopen(name, "wx");
-        if (file != NULL || errno != EEXIST)
-            return file;
-    }
-    return NULL;
-}
-
-int publish_archive(const char* name)
-{
-    return MoveFileExA(name, ARCHIVE_FILE,
-        MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
 }
