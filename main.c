@@ -6,10 +6,10 @@
 #include <limits.h>
 #include <locale.h>
 #define LINE_SIZE 160
-#define MAX_EVENTS 10
-#define ARCHIVE_FILE "archive.txt"
+#define MAX_EVENTS 10 // максимальное количество событий в буфере
+#define ARCHIVE_FILE "archive.txt" // имя файла для сохранения обработанных событий
 
-typedef struct 
+typedef struct // структура хранит данные об одном событии сервиса поиска
 {
     int h, m;
     int node;
@@ -17,7 +17,8 @@ typedef struct
     int latency;  
 } Event;
 
-enum LineStatus { LINE_ERROR = -2, LINE_INVALID, LINE_END, LINE_OK };
+// возможные результаты чтения строки: ошибка чтения (-2), неверная строка (-1), конец ввода (0), успешное чтение (1)
+enum LineStatus { LINE_ERROR = -2, LINE_INVALID, LINE_END, LINE_OK }; 
 int read_line(FILE* input, char line[LINE_SIZE]);
 int read_number(const char* text, int* result);
 int read_latency(char* text, int* result);
@@ -33,23 +34,36 @@ void sort_events(Event events[], int count);
 int main(void)
 {
     setlocale(LC_ALL, "RUS");
+    // массив buffer хранит события текущего периода, а event хранит очередное событие
+    // в nearest записывается ближайшее событие периода, в best сохраняется лучшее за весь ввод
     Event buffer[MAX_EVENTS], event, nearest, best;
-    char line[LINE_SIZE];
-    FILE* file;
+    char line[LINE_SIZE];   // массив line хранит введённую строку
+    FILE* file;     
+
+    // в target хранится искомое число запросов, в status хранится результат чтения строки
+    // флаг finished становится равным 1 при завершении ввода
+    // флаг success сбрасывается в 0 при ошибке чтения, записи, вывода или закрытия файла
 
     int target, status, finished = 0, success = 1;
+
+    // счётчик count показывает, сколько событий находится в буфере
+    // в saved хранится число записанных за период событий или -1 при ошибке
+    // флаг has_best показывает, есть ли уже найденная запись в best
+
     int count = 0, saved, has_best = 0;
 
+    // счётчик received учитывает все сообщения, а invalid только некорректные
     size_t received = 0, invalid = 0;
+    // счётчик total_saved хранит число записанных событий, duplicates считает удалённые дубли
     size_t total_saved = 0, duplicates = 0;
     puts("Введите одно целое число для поиска, например 118:");
-    if (read_line(stdin, line) != LINE_OK || !read_number(line, &target))
+    if (read_line(stdin, line) != LINE_OK || !read_number(line, &target)) // передаём адрес target, чтобы read_number могла записать туда число
     {
         puts("Некорректное число запросов.");
         return 1;
     }
 
-    file = fopen(ARCHIVE_FILE, "w");
+    file = fopen(ARCHIVE_FILE, "w"); 
 
     if (file == NULL)
     {
@@ -69,7 +83,7 @@ int main(void)
             break;
         }
 
-        finished = status == LINE_END
+        finished = status == LINE_END // ввод завершается при достижении конца потока или при вводе команды end
             || (status == LINE_OK && strcmp(line, "end") == 0);
 
         if (!finished)
@@ -84,15 +98,16 @@ int main(void)
                 continue;
             }
 
-            buffer[count++] = event;
+            buffer[count++] = event; // сначала записываем событие в buffer[count], затем увеличиваем count на 1
 
-            if (!should_archive(count))
+            if (!should_archive(count)) // если буфер заполнен менее чем на 90 %, переходим к следующей строке
                 continue;
         }
 
-        if (count == 0)
+        if (count == 0) // при завершении ввода обрабатываем остаток буфера, если в нём есть события
             break;
 
+        // передаём адрес nearest, чтобы получить ближайшую запись текущего периода
         saved = process_buffer(file, buffer, count, target, &nearest);
 
         if (saved < 0)
@@ -102,6 +117,8 @@ int main(void)
             break;
         }
 
+        // первую найденную запись сохраняем сразу
+        // при равном отклонении от цели оставляем запись, которая поступила раньше
         if (!has_best
             || abs(nearest.queries - target) < abs(best.queries - target))
         {
@@ -110,6 +127,7 @@ int main(void)
         }
 
         total_saved += saved;
+        // разность между числом событий до и после фильтрации даёт число дублей за период
         duplicates += count - saved;
 
         printf("Записано за период: %d\n", saved);
@@ -122,7 +140,7 @@ int main(void)
             break;
         }
 
-        count = 0;
+        count = 0; // начинаем следующий период с нулевого количества записей
     }
     if (fclose(file) != 0)
     {
@@ -158,10 +176,16 @@ int main(void)
     return 0;
 }
 
+// читает одну строку и удаляет пробельные символы в конце
+// принимает поток input и массив line, в который записывает строку
+// возвращает один из четырёх статусов перечисления LineStatus
 int read_line(FILE* input, char line[LINE_SIZE]) 
 {
+    // переменная ch хранит код прочитанного символа или EOF
+    // счётчик length хранит число записанных символов
+    // флаг invalid отмечает слишком длинную строку или строку с нулевым символом
     int ch, length = 0, invalid = 0;
-    while ((ch = fgetc(input)) != '\n' && ch != EOF) 
+    while ((ch = fgetc(input)) != '\n' && ch != EOF) // даже неверную строку дочитываем до конца, чтобы её остаток не стал новым сообщением
     {
         if (ch == '\0' || length == LINE_SIZE - 1)
             invalid = 1;
@@ -178,10 +202,12 @@ int read_line(FILE* input, char line[LINE_SIZE])
     return invalid ? LINE_INVALID : LINE_OK;
 }
 
+// преобразует строку цифр в неотрицательное целое число
+// принимает строку text и указатель result на переменную для записи числа
 int read_number(const char* text, int* result)
 {
-    int value = 0;
-    int i, digit;
+    int value = 0;  // переменная value хранит число, составленное из уже обработанных цифр
+    int i, digit; // индекс i задаёт позицию символа в строке, digit хранит значение очередной цифры
 
     if (text[0] == '\0')
         return 0;
@@ -193,7 +219,7 @@ int read_number(const char* text, int* result)
 
         digit = text[i] - '0';
 
-        if (value > (INT_MAX - digit) / 10)
+        if (value > (INT_MAX - digit) / 10) // проверяем заранее, поместится ли результат умножения и сложения в тип int
             return 0;
 
         value = value * 10 + digit;
@@ -204,17 +230,19 @@ int read_number(const char* text, int* result)
     return 1;
 }
 
+// переводит задержку из миллисекунд в целое число микросекунд
+// принимает изменяемую строку text и указатель result для записи результата
 int read_latency(char* text, int* result)
 {
-    char* dot = strchr(text, '.');
-    int whole, fraction = 0;
-    size_t digits;
+    char* dot = strchr(text, '.'); // указатель dot указывает на первую точку в строке или равен NULL, если точки нет
+    int whole, fraction = 0; // переменная whole хранит целую часть, а fraction хранит цифры дробной части как число
+    size_t digits; // переменная digits хранит количество цифр после точки
     if (dot != NULL) {
-        *dot = '\0';
+        *dot = '\0'; 
         digits = strlen(dot + 1);
         if (digits == 0 || digits > 3 || !read_number(dot + 1, &fraction))
             return 0;
-        while (digits < 3) 
+        while (digits < 3) // дополняем дробную часть нулями справа до трёх разрядов, например 5 превращается в 500
         {
             fraction *= 10;
             digits++;
@@ -226,11 +254,13 @@ int read_latency(char* text, int* result)
     return 1;
 }
 
+// разбирает строку сообщения и проверяет время, номер узла, число запросов и задержку
+// принимает строку line и указатель event на структуру для записи проверенных данных
 int read_event(const char* line, Event* event)
 {
-    char time[LINE_SIZE], node[LINE_SIZE], queries[LINE_SIZE], latency[LINE_SIZE];
-    char hours[3], minutes[3], extra;
-    Event value;
+    char time[LINE_SIZE], node[LINE_SIZE], queries[LINE_SIZE], latency[LINE_SIZE]; 
+    char hours[3], minutes[3], extra; // переменная extra помогает обнаружить лишнее поле или символ после времени
+    Event value; // временная структура value копируется в *event только после успешной проверки всех полей
     if (sscanf(line, "%159s %159s %159s %159s %c", time, node, queries, latency, &extra) != 4)
         return 0;
     if (sscanf(time, "%2[0-9]:%2[0-9]%c", hours, minutes, &extra) != 2)
@@ -239,21 +269,24 @@ int read_event(const char* line, Event* event)
         || value.h > 23 || value.m > 59 || !read_number(node, &value.node)
         || !read_number(queries, &value.queries) || !read_latency(latency, &value.latency))
         return 0;
-    *event = value;
+    *event = value; 
     return 1;
 }
 
-int should_archive(int count)
+int should_archive(int count) // проверяет, заполнен ли буфер хотя бы на 90 %
 {
     return count * 100 >= MAX_EVENTS * 90;
 }
 
-int is_duplicate(const Event* a, const Event* b)
+int is_duplicate(const Event* a, const Event* b) // проверяет, являются ли два события дубликатами
 {
     return a->node == b->node && a->queries == b->queries
         && abs(a->latency - b->latency) <= 1000;
 }
 
+// удаляет повторные события в пределах одного периода
+// принимает массив buffer с исходными событиями, их количество count и массив clean, в который записывает оставленные события
+// возвращает количество записей в clean
 int filter_duplicates(const Event buffer[], int count, Event clean[])
 {
     int i, j, kept = 0;
@@ -270,6 +303,8 @@ int filter_duplicates(const Event buffer[], int count, Event clean[])
     return kept;
 }
 
+// находит событие с минимальным отклонением числа запросов от заданного значения
+// принимает массив events, количество событий count и искомое число запросов target
 int find_event(const Event events[], int count, int target)
 {
     int i, best = 0;
@@ -282,6 +317,9 @@ int find_event(const Event events[], int count, int target)
     return best;
 }
 
+// сортирует события по возрастанию времени методом вставок
+// принимает массив events и количество событий count
+// изменяет порядок записей в самом массиве и ничего не возвращает
 void sort_events(Event events[], int count)
 {
     Event current;
@@ -301,6 +339,8 @@ void sort_events(Event events[], int count)
     }
 }
 
+// выводит одну запись на экран или в архив
+// принимает поток вывода file и указатель event на выводимое событие
 int print_event(FILE* file, const Event* event)
 {
     return fprintf(file, "%02d:%02d %02d %d %d.%03d\n", event->h, event->m,
@@ -308,22 +348,27 @@ int print_event(FILE* file, const Event* event)
         event->latency % 1000) >= 0;
 }
 
+// обрабатывает один период и записывает события в архив
+// принимает поток file для записи, массив buffer и количество событий count
+// параметр target задаёт искомое число запросов
+// по адресу nearest сохраняет копию ближайшего события периода
+// возвращает число сохранённых записей, 0 при пустом буфере или -1 при ошибке записи
 int process_buffer(FILE* file, const Event buffer[], int count, int target, Event* nearest)
 {
-    Event clean[MAX_EVENTS];
-    int i, kept, index;
+    Event clean[MAX_EVENTS]; // массив clean хранит события текущего периода после удаления дублей
+    int i, kept, index; // в kept хранится число оставленных событий, в index хранится индекс ближайшего события в clean
     if (count == 0)
         return 0;
     kept = filter_duplicates(buffer, count, clean);
     index = find_event(clean, kept, target);
-    *nearest = clean[index];
+    *nearest = clean[index];  // копируем событие до сортировки, так как после неё по этому индексу может оказаться другая запись
     sort_events(clean, kept);
     for (i = 0; i < kept; i++) 
     {
         if (!print_event(file, &clean[i]))
             return -1;
     }
-    if (fflush(file) != 0)
+    if (fflush(file) != 0) // передаём накопленные в потоке данные на запись и проверяем результат
         return -1;
     return kept;
 }
